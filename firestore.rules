@@ -1,0 +1,136 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {uid}
+    // Fields:
+    //   - uid: string (required, immutable) - Firebase Auth ID
+    //   - displayName: string (required, min: 1, max: 50) - Player name
+    //   - email: string (required, format: email) - Player email
+    //   - coins: int (optional, min: 0) - Total coins
+    //   - highScore: int (optional, min: 0) - Best score
+    //   - speedLevel: int (optional, min: 0, max: 10) - Upgrade level
+    //   - createdAt: timestamp (optional) - Creation time
+    //   - lastSeen: timestamp (optional) - Last login time
+    //
+    // Collection: sessions
+    // Document ID: {sessionId}
+    // Fields:
+    //   - uid: string (required, immutable) - Player ID
+    //   - score: int (required, min: 0) - Session score
+    //   - coinsCollected: int (required, min: 0) - Session coins
+    //   - duration: int (required, min: 0) - Session duration
+    //   - timestamp: timestamp (required) - Session time
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasRequiredFields(['uid', 'displayName', 'email']) &&
+             data.uid == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+             isValidEmail(data.email) && data.email.size() <= 256 &&
+             (!('coins' in data) || (data.coins is int && data.coins >= 0)) &&
+             (!('highScore' in data) || (data.highScore is int && data.highScore >= 0)) &&
+             (!('speedLevel' in data) || (data.speedLevel is int && data.speedLevel >= 0 && data.speedLevel <= 10));
+    }
+
+    function isSafeUserUpdate() {
+      let data = request.resource.data;
+      let oldData = resource.data;
+      
+      let coinsDiff = data.get('coins', 0) - oldData.get('coins', 0);
+      let scoreDiff = data.get('highScore', 0) - oldData.get('highScore', 0);
+      let speedDiff = data.get('speedLevel', 0) - oldData.get('speedLevel', 0);
+      
+      // 1. Game Result: Earning coins (max 100) and/or updating highScore (max 1000 per game)
+      let isGameResult = coinsDiff >= 0 && coinsDiff <= 100 && 
+                         scoreDiff >= 0 && scoreDiff <= 1000 &&
+                         speedDiff == 0;
+                         
+      // 2. Purchase: Spending coins (max 100) to increase speedLevel by exactly 1
+      let isPurchase = coinsDiff < 0 && coinsDiff >= -100 &&
+                       speedDiff == 1 &&
+                       scoreDiff == 0;
+                       
+      // 3. Meta: Updating lastSeen or other fields without changing stats
+      let isMeta = coinsDiff == 0 && scoreDiff == 0 && speedDiff == 0;
+                       
+      return isGameResult || isPurchase || isMeta;
+    }
+
+    function isValidSession(data) {
+      return hasRequiredFields(['uid', 'score', 'coinsCollected', 'timestamp']) &&
+             data.uid == request.auth.uid &&
+             data.score is int && data.score >= 0 && data.score <= 100000 &&
+             data.coinsCollected is int && data.coinsCollected >= 0 && data.coinsCollected <= 100 &&
+             data.timestamp is timestamp;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{uid} {
+      // Users can only read their own profile to protect PII (email)
+      allow read: if isOwner(uid);
+      
+      // Users can create their own profile
+      allow create: if isOwner(uid) && isValidUser(request.resource.data);
+      
+      // Users can update their own profile, but cannot change their UID
+      allow update: if isOwner(uid) && 
+                      isValidUser(request.resource.data) && 
+                      request.resource.data.uid == resource.data.uid &&
+                      isSafeUserUpdate();
+    }
+
+    match /sessions/{sessionId} {
+      // Sessions are private to the user
+      allow read: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      
+      // Users can create their own sessions
+      allow create: if isAuthenticated() && isValidSession(request.resource.data);
+      
+      // Sessions are immutable once created
+      allow update, delete: if false;
+    }
+
+    // Default deny
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

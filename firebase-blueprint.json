@@ -1,0 +1,43 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Stores player account information and progress.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "The unique Firebase Auth ID." },
+        "displayName": { "type": "string", "description": "The player's chosen name." },
+        "email": { "type": "string", "format": "email", "description": "The player's email address." },
+        "coins": { "type": "integer", "description": "The total coins collected by the player." },
+        "highScore": { "type": "integer", "description": "The player's highest score in a single game." },
+        "speedLevel": { "type": "integer", "description": "The player's current speed upgrade level." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the account was created." },
+        "lastSeen": { "type": "string", "format": "date-time", "description": "When the player last logged in." }
+      },
+      "required": ["uid", "displayName", "email"]
+    },
+    "GameSession": {
+      "title": "Game Session",
+      "description": "Records individual game results.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "The player's ID." },
+        "score": { "type": "integer", "description": "Score achieved in this session." },
+        "coinsCollected": { "type": "integer", "description": "Coins collected in this session." },
+        "duration": { "type": "integer", "description": "Duration of the session in seconds." },
+        "timestamp": { "type": "string", "format": "date-time", "description": "When the session occurred." }
+      },
+      "required": ["uid", "score", "coinsCollected", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "User",
+      "description": "Individual player profiles."
+    },
+    "/sessions/{sessionId}": {
+      "schema": "GameSession",
+      "description": "History of game sessions."
+    }
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "name": "Monster Chase 3D",
+  "description": "A 3D multiplayer tag survival game where players run from a monster while collecting coins.",
+  "requestFramePermissions": []
+}
